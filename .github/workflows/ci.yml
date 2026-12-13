@@ -39,7 +39,7 @@ env:
 jobs:
   changes:
     name: What changed
-    runs-on: namespace-profile-nvmbr-sm
+    runs-on: novmbr-sm
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.pick.outputs.rust }}
@@ -108,7 +108,7 @@ jobs:
     name: Format, clippy, docs
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: namespace-profile-nvmbr-md
+    runs-on: novmbr-md
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -134,7 +134,7 @@ jobs:
     name: Tests
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: namespace-profile-nvmbr-lg
+    runs-on: novmbr-lg
     timeout-minutes: 45
     services:
       postgres:
@@ -190,7 +190,7 @@ jobs:
     if: needs.changes.outputs.dashboard == 'true'
     # The linter reserves a large block of memory per thread before it
     # starts and aborts on the 4 GB profile.
-    runs-on: namespace-profile-nvmbr-md
+    runs-on: novmbr-md
     timeout-minutes: 15
     defaults:
       run:
@@ -222,7 +222,7 @@ jobs:
     name: Dependencies
     needs: changes
     if: needs.changes.outputs.deps == 'true'
-    runs-on: namespace-profile-nvmbr-sm
+    runs-on: novmbr-sm
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -238,7 +238,7 @@ jobs:
     name: Container image
     needs: changes
     if: needs.changes.outputs.image == 'true'
-    runs-on: namespace-profile-nvmbr-md
+    runs-on: novmbr-md
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -251,7 +251,7 @@ jobs:
     name: ok
     if: always()
     needs: [changes, lint, test, dashboard, deny, image]
-    runs-on: namespace-profile-nvmbr-sm
+    runs-on: novmbr-sm
     timeout-minutes: 2
     steps:
       - name: Every job that ran passed
