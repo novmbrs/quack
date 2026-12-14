@@ -3413,7 +3413,7 @@ naming both keys; counters use `GREATEST(last_number, …)`.
 
 ### 20.1 Testing
 
-CI (`.github/workflows/ci.yml`, on Namespace runner profiles), jobs in
+CI (`.github/workflows/ci.yml`, on novmbr-hosted runners), jobs in
 parallel: fmt, clippy and rustdoc with `-D warnings`; `cargo test
 --workspace --locked` against PostgreSQL 18 and MySQL 8.4 services (this
 includes OpenAPI freshness); the dashboard's client freshness, `check`,
