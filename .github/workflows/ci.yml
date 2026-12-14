@@ -6,8 +6,7 @@ name: CI
 # read as a pass by accident. Pushes to main and the nightly run do
 # everything, which also seeds the build cache pull requests restore from.
 #
-# Runners are Namespace profiles, sized per job:
-#   nvmbr-sm 2 vCPU / 4 GB    nvmbr-md 4 vCPU / 8 GB    nvmbr-lg 8 vCPU / 16 GB
+# Jobs use novmbr-sm, novmbr-md, or novmbr-lg runners.
 
 on:
   pull_request:
