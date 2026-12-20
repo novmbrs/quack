@@ -14,6 +14,7 @@ import { Route as AuthedRouteImport } from "./routes/_authed"
 import { Route as DocsRouteRouteImport } from "./routes/docs/route"
 import { Route as InviteRouteImport } from "./routes/invite"
 import { Route as LoginRouteImport } from "./routes/login"
+import { Route as PrivacyRouteImport } from "./routes/privacy"
 import { Route as SupportRouteImport } from "./routes/support"
 import { Route as AuthedCasesRouteImport } from "./routes/_authed/cases"
 import { Route as DocsIndexRouteImport } from "./routes/docs/index"
@@ -69,6 +70,11 @@ const InviteRoute = InviteRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: "/login",
   path: "/login",
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: "/privacy",
+  path: "/privacy",
   getParentRoute: () => rootRouteImport,
 } as any)
 const SupportRoute = SupportRouteImport.update({
@@ -256,6 +262,7 @@ export interface FileRoutesByFullPath {
   "/docs": typeof DocsRouteRouteWithChildren
   "/invite": typeof InviteRoute
   "/login": typeof LoginRoute
+  "/privacy": typeof PrivacyRoute
   "/support": typeof SupportRoute
   "/cases": typeof AuthedCasesRoute
   "/docs/appeals": typeof DocsAppealsRoute
@@ -293,6 +300,7 @@ export interface FileRoutesByTo {
   "/": typeof IndexRoute
   "/invite": typeof InviteRoute
   "/login": typeof LoginRoute
+  "/privacy": typeof PrivacyRoute
   "/support": typeof SupportRoute
   "/cases": typeof AuthedCasesRoute
   "/docs/appeals": typeof DocsAppealsRoute
@@ -331,6 +339,7 @@ export interface FileRoutesById {
   "/_authed": typeof AuthedRouteWithChildren
   "/invite": typeof InviteRoute
   "/login": typeof LoginRoute
+  "/privacy": typeof PrivacyRoute
   "/support": typeof SupportRoute
   "/_authed/cases": typeof AuthedCasesRoute
   "/docs/appeals": typeof DocsAppealsRoute
@@ -371,6 +380,7 @@ export interface FileRouteTypes {
     | "/docs"
     | "/invite"
     | "/login"
+    | "/privacy"
     | "/support"
     | "/cases"
     | "/docs/appeals"
@@ -408,6 +418,7 @@ export interface FileRouteTypes {
     | "/"
     | "/invite"
     | "/login"
+    | "/privacy"
     | "/support"
     | "/cases"
     | "/docs/appeals"
@@ -445,6 +456,7 @@ export interface FileRouteTypes {
     | "/_authed"
     | "/invite"
     | "/login"
+    | "/privacy"
     | "/support"
     | "/_authed/cases"
     | "/docs/appeals"
@@ -485,6 +497,7 @@ export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
+  PrivacyRoute: typeof PrivacyRoute
   SupportRoute: typeof SupportRoute
 }
 
@@ -523,6 +536,13 @@ declare module "@tanstack/react-router" {
       path: "/login"
       fullPath: "/login"
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    "/privacy": {
+      id: "/privacy"
+      path: "/privacy"
+      fullPath: "/privacy"
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     "/support": {
@@ -867,6 +887,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
+  PrivacyRoute: PrivacyRoute,
   SupportRoute: SupportRoute,
 }
 export const routeTree = rootRouteImport

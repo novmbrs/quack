@@ -61,6 +61,7 @@ export function SiteFooter() {
         <nav className={s.footerLinks} aria-label="Footer">
           <Link to="/docs">Docs</Link>
           <Link to="/guilds">Dashboard</Link>
+          <Link to="/privacy">Privacy</Link>
           <a href={supportUrl}>Support server</a>
           <a href={inviteUrl}>Add to Discord</a>
         </nav>
