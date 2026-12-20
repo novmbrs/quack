@@ -2,9 +2,8 @@
 //! Discord REST otherwise.
 //!
 //! The guild cache answers for a server only while the gateway is connected
-//! and the server has loaded since the last `READY`; the member cache
-//! answers with event-fed entries under the same condition and with
-//! REST-fed entries for 5 minutes. "Absent" always comes from Discord and is
+//! and the server has loaded since the last `READY`; member permissions require
+//! REST without the Guild Members intent. "Absent" always comes from Discord and is
 //! never cached. Accounts come from the account cache (for 24 hours after
 //! their last sighting), else REST. These are the fact reads of the engine's
 //! `Discord` port.
@@ -117,7 +116,8 @@ impl Facts {
             Err(failure) => return failure,
         };
         let now = OffsetDateTime::now_utc();
-        if fresh == Fresh::Cached
+        if crate::gateway::INTENTS.contains(twilight_gateway::Intents::GUILD_MEMBERS)
+            && fresh == Fresh::Cached
             && let Some(cached) = self
                 .members
                 .get(guild, member, self.guilds.is_trusted(guild))

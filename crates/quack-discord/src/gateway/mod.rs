@@ -39,13 +39,10 @@ pub use dispatch::{
 };
 pub use event::{BanChange, Event};
 
-/// The intents Quack connects with (fixed, §11.9). `GUILD_MEMBERS` and
-/// `MESSAGE_CONTENT` are privileged.
+/// Use standard intents while Discord reviews privileged access (§11.9).
 pub const INTENTS: Intents = Intents::GUILDS
-    .union(Intents::GUILD_MEMBERS)
     .union(Intents::GUILD_MODERATION)
-    .union(Intents::GUILD_MESSAGES)
-    .union(Intents::MESSAGE_CONTENT);
+    .union(Intents::GUILD_MESSAGES);
 
 /// Discord's close code for intents the application may not use.
 pub const DISALLOWED_INTENTS: u16 = 4014;
