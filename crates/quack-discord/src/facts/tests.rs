@@ -60,7 +60,7 @@ fn facts(base: &str, caches: (Arc<GuildCache>, Arc<MemberCache>)) -> Facts {
 }
 
 #[tokio::test]
-async fn a_trusted_cache_answers_without_rest() {
+async fn a_trusted_guild_cache_answers_without_rest() {
     let server = MockServer::start_async().await;
     let any = server
         .mock_async(|when, then| {
@@ -83,10 +83,6 @@ async fn a_trusted_cache_answers_without_rest() {
     let quack = guild.quack.unwrap();
     assert_eq!(quack.highest_role_position, 5);
     assert_eq!(quack.permissions, Permissions(QUACK_ROLE_PERMS | 1024));
-    let member = facts
-        .member(g(), MemberId::new(7).unwrap(), Fresh::Cached)
-        .await;
-    assert!(matches!(member, Outcome::Done(Membership::Present(m)) if m.id.get() == 7));
     let staff = facts
         .channel_facts(g(), ChannelId::new(30).unwrap())
         .await
@@ -132,8 +128,15 @@ async fn rest_reads_bypass_the_cache_and_absent_is_never_cached() {
     let fresh = facts
         .member(g(), MemberId::new(7).unwrap(), Fresh::Rest)
         .await;
-    assert!(matches!(fresh, Outcome::Done(Membership::Present(m)) if m.highest_role_position == 5));
-    assert_eq!(present.calls_async().await, 1);
+    assert!(
+        matches!(fresh, Outcome::Done(Membership::Present(ref m)) if m.highest_role_position == 5)
+    );
+    // Without member events even a cached read must recheck roles.
+    let rechecked = facts
+        .member(g(), MemberId::new(7).unwrap(), Fresh::Cached)
+        .await;
+    assert_eq!(rechecked, fresh);
+    assert_eq!(present.calls_async().await, 2);
     for _ in 0..2 {
         assert_eq!(
             facts

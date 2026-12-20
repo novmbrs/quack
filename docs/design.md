@@ -154,7 +154,7 @@ write; a lost role counts from the next operation.
 | Fact | Source |
 | --- | --- |
 | Actor in an interaction | The payload (computed by Discord at the click). Every click and modal submit is re-authorized; a custom ID never carries authority. |
-| Actor on the dashboard | Member cache while the gateway is connected and the server loaded since the last (re)connect, else REST. "Not a member" is never cached (§11.10). |
+| Actor on the dashboard | REST while member events are unavailable (§11.9). "Not a member" is never cached (§11.10). |
 | Server facts (owner, roles, permissions, MFA level, overwrites) | Guild cache under the same condition, else REST. |
 | Staff role settings, 2FA (§2.2) | Read inside the write's transaction. |
 
@@ -1595,10 +1595,14 @@ replaced in one step.
 
 ### 11.9 Gateway intents and events
 
-Intents, fixed: `GUILDS`, `GUILD_MEMBERS` and `MESSAGE_CONTENT`
-(privileged: enabled in the developer portal; approval needed at 100+
-servers), `GUILD_MODERATION`, `GUILD_MESSAGES`. Close code 4014
-(disallowed intents) stops `serve` with a log line naming them; 4004
+Quack requests only `GUILDS`, `GUILD_MODERATION` and `GUILD_MESSAGES`
+while privileged access is unavailable. Until a release restores
+`GUILD_MEMBERS` and `MESSAGE_CONTENT`, member joins and departures are
+missing from activity, counts can drift after guild load, and Discord may
+omit text and attachments from ticket transcripts, evidence and activity.
+Member permission reads use REST because role changes can go unseen.
+The table below describes handlers for events Discord delivers.
+Close code 4014 (disallowed intents) stops `serve`; 4004
 (bad token) stops it with a line naming `QUACK_DISCORD_TOKEN`. One shard
 (`ShardId::ONE`); when `GET /gateway/bot` recommends more, `serve` stops
 (§20.4). `quack_discord::Gateway::run` yields Quack's typed `Event`s and
@@ -3472,7 +3476,7 @@ every crash boundary it names.
 ### 20.2 Development
 
 Needs Rust 1.100, Docker, Bun, `sqlx-cli 0.9.0`, and a development Discord
-application (both privileged intents, redirect
+application (redirect
 `<QUACK_PUBLIC_URL>/api/auth/callback`). Settings are in `.env.example`
 (§17.7); export `.env` yourself for `cargo run`. `compose.yaml` (project
 `quack`): `postgres` on `54418` by default, `quack` (profile `app`, `serve
@@ -3492,7 +3496,7 @@ OTLP `4318`, Grafana `3001`). Commands: `quack migrate`, `quack serve
   instance; the fence (§17.5) holds the new one until the old exits. Probes
   `/livez` and `/readyz`; grace ≥ 35 s. `serve` ideally has only `SELECT,
   INSERT` on `mod_log` and `rule_versions`.
-- **Discord application**: intents Server Members and Message Content;
+- **Discord application**: standard intents (§11.9);
   scopes `bot applications.commands`; permissions View Channel, Send
   Messages (and in Threads), Embed Links, Attach Files, Read Message
   History, Moderate/Kick/Ban Members, Manage Messages, Manage Channels,
