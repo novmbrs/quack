@@ -117,3 +117,10 @@
     border-color: var(--border-strong);
   }
 }
+
+.policy {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 20px 64px;
+}

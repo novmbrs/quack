@@ -2580,6 +2580,11 @@ path (symlinks resolved) is inside the directory.
 
 ### 14.11 Dashboard URL map
 
+The public footer links to `/privacy`. It explains data use, retention,
+access and how to request correction or deletion without signing in.
+Redacted Discord examples of the server activity log are public at
+`/examples/member-left.png` and `/examples/message-edit.png`.
+
 Stable paths Discord messages link to, under `/guilds/{guild_id}` (staff):
 the root (from `/help`, `/setup`), `/cases` (`/case list`), `/cases/{number}`
 (case card, receipt, log posts), `/members/{member_id}` (`/case history`),
