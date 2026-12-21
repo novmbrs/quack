@@ -27,6 +27,12 @@ struct BanBody {
     delete_message_seconds: u32,
 }
 
+#[derive(serde::Deserialize)]
+pub(crate) struct Application {
+    pub(crate) flags: twilight_model::oauth::ApplicationFlags,
+    pub(crate) approximate_guild_count: Option<u64>,
+}
+
 impl DiscordClient {
     /// `GET /users/@me`: validates the token and names Quack's account.
     pub async fn current_user(&self) -> Outcome<AccountFacts> {
@@ -57,6 +63,11 @@ impl DiscordClient {
             }
         }
         Outcome::Done(found)
+    }
+
+    /// Current application grants and the server count for limited grants.
+    pub(crate) async fn application(&self) -> Outcome<Application> {
+        self.json(Request::new(Route::application())).await
     }
 
     /// `GET /gateway/bot`: how many shards Discord recommends (§11.9).

@@ -138,6 +138,9 @@ impl Route {
     pub(crate) fn user(user: AccountId) -> Self {
         Self::bot(Method::Get, "/users/{user_id}", format!("/users/{user}"))
     }
+    pub(crate) fn application() -> Self {
+        Self::bot(Method::Get, "/applications/@me", "/applications/@me".into())
+    }
     pub(crate) fn gateway_bot() -> Self {
         Self::bot(Method::Get, "/gateway/bot", "/gateway/bot".into())
     }

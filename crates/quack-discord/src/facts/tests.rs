@@ -68,7 +68,14 @@ async fn a_trusted_guild_cache_answers_without_rest() {
             then.status(500);
         })
         .await;
-    let facts = facts(&server.base_url(), loaded());
+    let caches = loaded();
+    caches.0.set_member_events(true);
+    let facts = facts(&server.base_url(), caches);
+    let member = facts
+        .member(g(), MemberId::new(7).unwrap(), Fresh::Cached)
+        .await;
+    assert!(matches!(member, Outcome::Done(Membership::Present(m)) if m.id.get() == 7));
+
     assert_eq!(
         facts
             .quack_id()

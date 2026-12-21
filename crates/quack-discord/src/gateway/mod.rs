@@ -39,10 +39,28 @@ pub use dispatch::{
 };
 pub use event::{BanChange, Event};
 
-/// Use standard intents while Discord reviews privileged access (§11.9).
-pub const INTENTS: Intents = Intents::GUILDS
+/// Always available, including when Discord cannot confirm privileged access.
+const STANDARD_INTENTS: Intents = Intents::GUILDS
     .union(Intents::GUILD_MODERATION)
     .union(Intents::GUILD_MESSAGES);
+
+fn requested_intents(app: &crate::rest::members::Application) -> Intents {
+    use twilight_model::oauth::ApplicationFlags as Flags;
+
+    let limited = app.approximate_guild_count.is_some_and(|count| count < 100);
+    let mut intents = STANDARD_INTENTS;
+    if app.flags.contains(Flags::GATEWAY_GUILD_MEMBERS)
+        || (limited && app.flags.contains(Flags::GATEWAY_GUILD_MEMBERS_LIMITED))
+    {
+        intents |= Intents::GUILD_MEMBERS;
+    }
+    if app.flags.contains(Flags::GATEWAY_MESSAGE_CONTENT)
+        || (limited && app.flags.contains(Flags::GATEWAY_MESSAGE_CONTENT_LIMITED))
+    {
+        intents |= Intents::MESSAGE_CONTENT;
+    }
+    intents
+}
 
 /// Discord's close code for intents the application may not use.
 pub const DISALLOWED_INTENTS: u16 = 4014;
@@ -137,12 +155,8 @@ fn hand_off(dispatcher: &dispatch::Dispatcher, event: Event, on_dropped: &impl F
 /// Why the gateway stopped for good.
 #[derive(Debug, thiserror::Error)]
 pub enum GatewayError {
-    /// Close code 4014: the privileged intents are not enabled.
-    #[error(
-        "Discord refused Quack's gateway intents (close code 4014). Turn on the Server Members \
-         and Message Content intents for the application in the Discord developer portal; an \
-         application in 100 or more servers also needs Discord's approval for them"
-    )]
+    /// Discord refused even the standard intents.
+    #[error("Discord refused Quack's standard gateway intents (close code 4014)")]
     DisallowedIntents,
     /// Close code 4004: Discord doesn't accept the bot token.
     #[error(
@@ -347,15 +361,48 @@ impl std::fmt::Debug for Gateway {
 
 impl Gateway {
     /// A gateway for the bot token (without `Bot `), feeding these caches.
-    /// Nothing connects until [`Gateway::run`].
-    pub fn new(token: String, guilds: Arc<GuildCache>, members: Arc<MemberCache>) -> Self {
-        let config = Config::new(token, INTENTS);
+    /// Reads application grants over REST. The shard connects in [`Gateway::run`].
+    pub async fn new(
+        token: String,
+        client: &DiscordClient,
+        guilds: Arc<GuildCache>,
+        members: Arc<MemberCache>,
+    ) -> Self {
+        let intents = if let Outcome::Done(app) = client.application().await {
+            requested_intents(&app)
+        } else {
+            tracing::warn!("couldn't read Discord application flags, using standard intents");
+            STANDARD_INTENTS
+        };
+        tracing::info!(
+            guild_members = intents.contains(Intents::GUILD_MEMBERS),
+            message_content = intents.contains(Intents::MESSAGE_CONTENT),
+            "requesting Discord gateway intents"
+        );
+        let config = Config::new(token, intents);
         Self {
             shard: Shard::with_config(ShardId::ONE, config),
             guilds,
             members,
             status: Arc::new(GatewayStatus::default()),
         }
+    }
+
+    // A grant can disappear between discovery and Identify, or on reconnect.
+    fn retry_standard(&mut self, code: Option<u16>) -> bool {
+        let config = self.shard.config();
+        if code != Some(DISALLOWED_INTENTS) || config.intents() == STANDARD_INTENTS {
+            return false;
+        }
+        tracing::warn!(
+            "Discord refused privileged intents (4014), reconnecting with standard intents"
+        );
+        self.guilds.set_member_events(false);
+        self.shard = Shard::with_config(
+            ShardId::ONE,
+            Config::new(config.token().to_owned(), STANDARD_INTENTS),
+        );
+        true
     }
 
     /// The connection state, for `/readyz` and metrics.
@@ -400,6 +447,10 @@ impl Gateway {
                 item = self.shard.next_event(wanted()) => item,
             };
             let raw = match item {
+                None if self.retry_standard(close_code) => {
+                    close_code = None;
+                    continue;
+                }
                 None => {
                     break Err(match close_code {
                         Some(DISALLOWED_INTENTS) => GatewayError::DisallowedIntents,
@@ -514,6 +565,14 @@ impl Gateway {
 
     /// Updates the caches and the connection state for one event.
     fn track(&self, raw: &Raw) {
+        if matches!(raw, Raw::Ready(_)) {
+            self.guilds.set_member_events(
+                self.shard
+                    .config()
+                    .intents()
+                    .contains(Intents::GUILD_MEMBERS),
+            );
+        }
         self.guilds.update(raw);
         count_members(&self.guilds, &self.members, raw);
         feed_members(&self.members, raw);

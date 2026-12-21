@@ -11,7 +11,7 @@ mod channels;
 mod commands;
 mod download;
 mod interactions;
-mod members;
+pub(crate) mod members;
 mod messages;
 pub(crate) mod multipart;
 mod outcome;
