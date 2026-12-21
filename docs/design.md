@@ -154,7 +154,7 @@ write; a lost role counts from the next operation.
 | Fact | Source |
 | --- | --- |
 | Actor in an interaction | The payload (computed by Discord at the click). Every click and modal submit is re-authorized; a custom ID never carries authority. |
-| Actor on the dashboard | REST while member events are unavailable (§11.9). "Not a member" is never cached (§11.10). |
+| Actor on the dashboard | Member cache only with member events on a connected, loaded server, else REST (§11.9). "Not a member" is never cached (§11.10). |
 | Server facts (owner, roles, permissions, MFA level, overwrites) | Guild cache under the same condition, else REST. |
 | Staff role settings, 2FA (§2.2) | Read inside the write's transaction. |
 
@@ -1595,14 +1595,20 @@ replaced in one step.
 
 ### 11.9 Gateway intents and events
 
-Quack requests only `GUILDS`, `GUILD_MODERATION` and `GUILD_MESSAGES`
-while privileged access is unavailable. Until a release restores
-`GUILD_MEMBERS` and `MESSAGE_CONTENT`, member joins and departures are
-missing from activity, counts can drift after guild load, and Discord may
-omit text and attachments from ticket transcripts, evidence and activity.
-Member permission reads use REST because role changes can go unseen.
-The table below describes handlers for events Discord delivers.
-Close code 4014 (disallowed intents) stops `serve`; 4004
+At each online startup Quack reads `GET /applications/@me` with the bot
+token. It always requests `GUILDS`, `GUILD_MODERATION` and `GUILD_MESSAGES`.
+It adds `GUILD_MEMBERS` and `MESSAGE_CONTENT` independently when Discord
+reports their application flags. Limited flags count only when Discord
+reports fewer than 100 servers. A failed lookup uses standard intents.
+The startup log records both choices. Restart after approval to pick up
+new grants. Quack never requests presence.
+
+Without member events, dashboard permissions use REST, joins and departures
+are missing from activity, and counts can drift after guild load. Without
+message content, Discord may omit text and attachments from transcripts,
+evidence and activity. If Discord closes a privileged session with 4014,
+Quack retries once with only standard intents for the rest of the process.
+A 4014 on standard intents stops `serve`; 4004
 (bad token) stops it with a line naming `QUACK_DISCORD_TOKEN`. One shard
 (`ShardId::ONE`); when `GET /gateway/bot` recommends more, `serve` stops
 (§20.4). `quack_discord::Gateway::run` yields Quack's typed `Event`s and
@@ -3035,7 +3041,7 @@ no shell to chain `migrate` and `serve`).
     pass from every dispatcher.
 
 A signal during startup exits 0. A gateway that ends by itself (such as
-close 4014) shuts down and exits 1.
+close 4014 on standard intents) shuts down and exits 1.
 
 **Server bootstrap** (`GUILD_CREATE`, one transaction):
 
@@ -3501,7 +3507,7 @@ OTLP `4318`, Grafana `3001`). Commands: `quack migrate`, `quack serve
   instance; the fence (§17.5) holds the new one until the old exits. Probes
   `/livez` and `/readyz`; grace ≥ 35 s. `serve` ideally has only `SELECT,
   INSERT` on `mod_log` and `rule_versions`.
-- **Discord application**: standard intents (§11.9);
+- **Discord application**: automatic intent selection (§11.9);
   scopes `bot applications.commands`; permissions View Channel, Send
   Messages (and in Threads), Embed Links, Attach Files, Read Message
   History, Moderate/Kick/Ban Members, Manage Messages, Manage Channels,
@@ -3517,7 +3523,7 @@ OTLP `4318`, Grafana `3001`). Commands: `quack migrate`, `quack serve
 | Discord down or rate limiting | Afterwards review failed actions; check `unconfirmed` ones in Discord first. |
 | Dead jobs (`quack.jobs.dead`) | Fix the cause; `UPDATE jobs SET dead_at = NULL, attempts = 0, run_at = now() WHERE id = …` is the only sanctioned edit (the ops **Requeue** button and `/ops jobs` run exactly it, §21.5). |
 | Stuck "in progress" | Impossible past §16.5's budgets; check `quack.jobs.oldest_ready.age` and `quack.job.lease_expired`. |
-| Fence lost or terminal gateway close (4004, 4014) | Exits 1 (§17.5); fix intents or token, let the supervisor restart. A second instance waits on the fence. |
+| Fence lost or terminal gateway close (4004, 4014 on standard intents) | Exits 1 (§17.5); fix intents or token, let the supervisor restart. A second instance waits on the fence. |
 | Leaked token, client secret, or session secret | Rotate; for the session secret also `DELETE FROM sessions`. |
 | Bad migration | Never edit an applied one; write a new one. |
 
@@ -3650,7 +3656,7 @@ Discord. Run it with a staging application before release and at cutover
 | Protocol | [ ] Classification per §17.3: 304 and 4xx (not 429) refusals; `Unknown …` codes absent only with 404; JSON-object success bodies. |
 | Protocol | [ ] A global 429 holds bot requests but not interaction callbacks or webhooks; route buckets keyed by major IDs match Discord's. |
 | Protocol | [ ] A malformed interaction is answered from its envelope; acks stay under 3 s with 64 working and 256 in flight; an unreadable gateway frame distrusts the cache until `READY`. |
-| Operations | [ ] `SIGTERM` with jobs in flight, nothing runs twice; a second instance waits; fence loss exits 1; the 4014 disallowed-intents close stops `serve` with exit 1. |
+| Operations | [ ] `SIGTERM` with jobs in flight, nothing runs twice; a second instance waits; fence loss exits 1; 4014 drops privileged intents and retries once, then exits 1 if refused again. |
 | Operations | [ ] Probes, the 35-second grace, telemetry in `grafana/otel-lgtm`. |
 | Import | [ ] The full runbook (§19.12) on a production copy, staging application in no production server. |
 

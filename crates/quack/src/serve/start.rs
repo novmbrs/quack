@@ -3,7 +3,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use quack_bot::{Bot, CommandMentions, DiscordResponder};
+use quack_bot::{CommandMentions, DiscordResponder};
 use quack_db::jobs::{Runner, RunnerConfig, ensure_housekeeping};
 use quack_db::notify::Listener;
 use quack_db::{Db, Fence};
@@ -302,7 +302,7 @@ async fn gateway(
     config: &Config,
     options: &Options,
     parts: &Parts,
-    bot: Bot,
+    client: &DiscordClient,
     stop: &CancellationToken,
     gateway_lost: &CancellationToken,
     tasks: &mut Vec<JoinHandle<()>>,
@@ -312,9 +312,12 @@ async fn gateway(
     };
     let gateway = Gateway::new(
         discord.token.expose().to_owned(),
+        client,
         Arc::clone(&parts.guilds),
         Arc::clone(&parts.members),
-    );
+    )
+    .await;
+    let bot = parts.app.bot.clone();
     let status = gateway.status();
     let gateway_stop = stop.clone();
     let on_dropped = parts.app.modules.on_dropped();
@@ -360,13 +363,12 @@ pub(super) async fn start(
     let runner_cell = Arc::new(OnceLock::new());
     let engine = parts.app.engine.clone();
     tasks.push(notifications(&engine, &runner_cell, &stop).await?);
-    let bot = parts.app.bot.clone();
     let gateway_lost = CancellationToken::new();
     let gateway = gateway(
         config,
         options,
         &parts,
-        bot,
+        &client,
         &stop,
         &gateway_lost,
         &mut tasks,

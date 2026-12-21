@@ -116,11 +116,9 @@ impl Facts {
             Err(failure) => return failure,
         };
         let now = OffsetDateTime::now_utc();
-        if crate::gateway::INTENTS.contains(twilight_gateway::Intents::GUILD_MEMBERS)
-            && fresh == Fresh::Cached
-            && let Some(cached) = self
-                .members
-                .get(guild, member, self.guilds.is_trusted(guild))
+        if fresh == Fresh::Cached
+            && self.guilds.trusts_members(guild)
+            && let Some(cached) = self.members.get(guild, member, true)
         {
             return Outcome::Done(Membership::Present(member_facts(&facts, &cached, now)));
         }

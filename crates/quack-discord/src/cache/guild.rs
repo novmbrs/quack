@@ -30,6 +30,7 @@ pub(crate) const NAME: CacheName = CacheName::new("guilds");
 #[derive(Debug, Default)]
 struct State {
     connected: bool,
+    member_events: bool,
     /// A cache update was lost (an unreadable event): only a new session
     /// (`READY`) rebuilds the cache, a resume doesn't.
     tainted: bool,
@@ -194,6 +195,16 @@ impl GuildCache {
         let mut state = self.write();
         state.connected = false;
         state.tainted |= lost_update;
+    }
+
+    pub(crate) fn set_member_events(&self, enabled: bool) {
+        self.write().member_events = enabled;
+    }
+
+    /// Role changes can only be tracked with the Guild Members intent.
+    pub(crate) fn trusts_members(&self, guild: GuildId) -> bool {
+        let state = self.read();
+        state.member_events && state.connected && state.loaded.contains(&guild)
     }
 
     /// Whether the cache is exact for this server right now.

@@ -581,3 +581,77 @@ fn fatal_closes_say_what_to_fix() {
         "Discord closed the gateway and Quack can't reconnect (no close code)"
     );
 }
+
+#[test]
+fn grants_are_independent_and_limited_flags_require_a_small_bot() {
+    let members = Intents::GUILD_MEMBERS;
+    let content = Intents::MESSAGE_CONTENT;
+    for (flags, count, extra) in [
+        (0, None, Intents::empty()),
+        (1 << 14, None, members),
+        (1 << 18, Some(898), content),
+        (
+            (1 << 14) | (1 << 18) | (1 << 12),
+            Some(898),
+            members | content,
+        ),
+        ((1 << 15) | (1 << 19), Some(99), members | content),
+        ((1 << 15) | (1 << 19), Some(100), Intents::empty()),
+        (1 << 15, None, Intents::empty()),
+    ] {
+        let app =
+            serde_json::from_value(json!({"flags":flags,"approximate_guild_count":count})).unwrap();
+        assert_eq!(requested_intents(&app), STANDARD_INTENTS | extra);
+    }
+}
+
+async fn gateway_for(response: Value) -> Gateway {
+    let server = httpmock::MockServer::start_async().await;
+    let request = server
+        .mock_async(|when, then| {
+            when.method("GET")
+                .path("/api/v10/applications/@me")
+                .header("authorization", "Bot TOKEN");
+            then.status(200).json_body(response);
+        })
+        .await;
+    let client = crate::rest::tests::client(&server.base_url());
+    let gateway = Gateway::new(
+        "TOKEN".into(),
+        &client,
+        Arc::new(GuildCache::new()),
+        Arc::new(MemberCache::default()),
+    )
+    .await;
+    request.assert_async().await;
+    gateway
+}
+
+#[tokio::test]
+async fn unavailable_grants_still_allow_commands() {
+    let gateway = gateway_for(json!({"id":"42"})).await;
+    assert_eq!(gateway.shard.config().intents(), STANDARD_INTENTS);
+}
+
+#[tokio::test]
+async fn revoked_access_retries_once_without_privileged_intents_or_cached_roles() {
+    let mut gateway = gateway_for(json!({"flags": (1 << 14) | (1 << 18)})).await;
+    assert_eq!(
+        gateway.shard.config().intents(),
+        STANDARD_INTENTS | Intents::GUILD_MEMBERS | Intents::MESSAGE_CONTENT
+    );
+    let ready = fixtures::dispatch("READY", &fixtures::ready(50, &[1]));
+    let guild = fixtures::dispatch("GUILD_CREATE", &fixtures::guild_create(1, 8, &[], &[], &[]));
+    gateway.track(&ready);
+    gateway.track(&guild);
+    assert!(gateway.guilds.trusts_members(g(1)));
+    assert!(!gateway.retry_standard(Some(4004)));
+    assert!(gateway.retry_standard(Some(4014)));
+    assert_eq!(gateway.shard.config().intents(), STANDARD_INTENTS);
+    assert_eq!(gateway.shard.config().token(), "Bot TOKEN");
+    gateway.track(&ready);
+    gateway.track(&guild);
+    assert!(gateway.guilds.is_trusted(g(1)));
+    assert!(!gateway.guilds.trusts_members(g(1)));
+    assert!(!gateway.retry_standard(Some(4014)));
+}
