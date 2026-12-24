@@ -4,9 +4,16 @@ name: CI
 # `ok` is the single required check: it fails when a job it waits on failed
 # and when the "what changed" step itself broke, so a skipped job can never
 # read as a pass by accident. Pushes to main and the nightly run do
-# everything, which also seeds the build cache pull requests restore from.
+# everything, which also seeds the caches pull requests restore from.
 #
-# Jobs use novmbr-sm, novmbr-md, or novmbr-lg runners.
+# Jobs run on Blacksmith (https://docs.blacksmith.sh): checkouts read a git
+# mirror next to the runners, the Actions cache and pulled service images are
+# local to them, and the image build keeps its layers on a sticky disk. Only
+# main's jobs write those disks (a Blacksmith setting), so a pull request
+# can't poison them. Every action is pinned to a commit.
+#
+# The nightly run uses flex scheduling: 40% cheaper, and each job may wait up
+# to 24 hours for a runner.
 
 on:
   pull_request:
@@ -18,7 +25,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # By event: a nightly run waiting for flex runners must not hold up main.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -38,19 +46,18 @@ env:
 jobs:
   changes:
     name: What changed
-    runs-on: novmbr-sm
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
+      # Appended to the other jobs' runner labels.
+      flex: ${{ github.event_name == 'schedule' && ';scheduling=flex' || '' }}
       rust: ${{ steps.pick.outputs.rust }}
       dashboard: ${{ steps.pick.outputs.dashboard }}
       deps: ${{ steps.pick.outputs.deps }}
       image: ${{ steps.pick.outputs.image }}
     steps:
-      - uses: actions/checkout@v5
-        if: github.event_name != 'pull_request'
-        with:
-          filter: blob:none
-      - uses: dorny/paths-filter@v3
+      # Reads a pull request's files from the API, so it needs no checkout.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: github.event_name == 'pull_request'
         with:
@@ -65,6 +72,7 @@ jobs:
               - 'rust-toolchain.toml'
               - 'rustfmt.toml'
               - 'clippy.toml'
+              - '.config/nextest.toml'
               - '.github/workflows/ci.yml'
             dashboard:
               - 'apps/dashboard/**'
@@ -107,19 +115,19 @@ jobs:
     name: Format, clippy, docs
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: novmbr-md
+    runs-on: blacksmith-8vcpu-ubuntu-2404${{ needs.changes.outputs.flex }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          filter: blob:none
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # The runner's rustup installs the toolchain of rust-toolchain.toml on
+      # first use. Only main writes the cache; pull requests restore it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The toolchain comes from rust-toolchain.toml. Only main writes
-          # the cache; pull requests restore it.
-          rustflags: ""
-          cache-shared-key: lint
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: lint
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -133,7 +141,7 @@ jobs:
     name: Tests
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: novmbr-lg
+    runs-on: blacksmith-8vcpu-ubuntu-2404${{ needs.changes.outputs.flex }}
     timeout-minutes: 45
     services:
       postgres:
@@ -144,7 +152,9 @@ jobs:
           POSTGRES_DB: quack
         ports:
           - 5432:5432
+        # In memory: every database-backed test creates a database.
         options: >-
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U quack -d quack"
           --health-interval 2s
           --health-timeout 5s
@@ -158,6 +168,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
           --health-interval 2s
           --health-timeout 5s
@@ -169,37 +180,42 @@ jobs:
       QUACK_IMPORT_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306
       QUACK_IMPORT_TEST_PG_URL: postgres://quack:quack@localhost:5432/quack
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          filter: blob:none
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          rustflags: ""
-          cache-shared-key: test
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-nextest@0.9.152
       - name: Build the tests
-        run: cargo test --workspace --locked --no-run
+        run: cargo nextest run --profile ci --workspace --locked --no-run
       # Includes the check that contracts/http/openapi.json matches the API.
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo nextest run --profile ci --workspace --locked
+      # nextest doesn't run these.
+      - name: Doc tests
+        run: cargo test --workspace --locked --doc
 
   dashboard:
     name: Dashboard
     needs: changes
     if: needs.changes.outputs.dashboard == 'true'
-    # The linter reserves a large block of memory per thread before it
-    # starts and aborts on the 4 GB profile.
-    runs-on: novmbr-md
+    runs-on: blacksmith-4vcpu-ubuntu-2404${{ needs.changes.outputs.flex }}
     timeout-minutes: 15
     defaults:
       run:
         working-directory: apps/dashboard
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          filter: blob:none
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/cache@v5
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('apps/dashboard/bun.lock') }}
@@ -221,13 +237,14 @@ jobs:
     name: Dependencies
     needs: changes
     if: needs.changes.outputs.deps == 'true'
-    runs-on: novmbr-sm
+    runs-on: blacksmith-2vcpu-ubuntu-2404${{ needs.changes.outputs.flex }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          filter: blob:none
-      - uses: taiki-e/install-action@v2
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
           tool: cargo-deny@0.21.0
       - name: Advisories, licenses, bans, and sources
@@ -237,20 +254,28 @@ jobs:
     name: Container image
     needs: changes
     if: needs.changes.outputs.image == 'true'
-    runs-on: novmbr-md
+    runs-on: blacksmith-8vcpu-ubuntu-2404${{ needs.changes.outputs.flex }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
-          filter: blob:none
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # A builder whose layers persist between runs.
+      - uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
+        with:
+          cache-key: Dockerfile
       - name: Build the image
-        run: docker build -t quack:ci .
+        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2.3.0
+        with:
+          context: .
+          push: false
 
   ok:
     name: ok
     if: always()
     needs: [changes, lint, test, dashboard, deny, image]
-    runs-on: novmbr-sm
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 2
     steps:
       - name: Every job that ran passed

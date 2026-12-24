@@ -3428,15 +3428,18 @@ naming both keys; counters use `GREATEST(last_number, …)`.
 
 ### 20.1 Testing
 
-CI (`.github/workflows/ci.yml`, on novmbr-hosted runners), jobs in
-parallel: fmt, clippy and rustdoc with `-D warnings`; `cargo test
---workspace --locked` against PostgreSQL 18 and MySQL 8.4 services (this
-includes OpenAPI freshness); the dashboard's client freshness, `check`,
-`test`, `build`; `cargo deny`; `docker build`. A pull request runs only the
-jobs its files touch; pushes to `main` and a nightly run do all of them,
-and only `main` writes the build cache pull requests restore. `ok` is the
-one required check: it fails when any job failed or when change detection
-itself failed. The hooks in `.githooks/` (`git config core.hooksPath
+CI (`.github/workflows/ci.yml`, on Blacksmith runners), jobs in
+parallel: fmt, clippy and rustdoc with `-D warnings`; the tests with
+`cargo nextest run --profile ci` (`.config/nextest.toml`: one process per
+test, the longest first) and the doc tests, against in-memory PostgreSQL 18
+and MySQL 8.4 services (this includes OpenAPI freshness); the dashboard's
+client freshness, `check`, `test`, `build`; `cargo deny`; the image build,
+which keeps its layers on a sticky disk. A pull request runs only the jobs
+its files touch; pushes to `main` and a nightly run do all of them, and only
+`main` writes the caches pull requests restore. The nightly run uses flex
+scheduling, so it may start up to 24 hours late. `ok` is the one required
+check: it fails when any job failed or when change detection itself failed.
+The hooks in `.githooks/` (`git config core.hooksPath
 .githooks`) run fmt on commit, check the commit message, and run fmt,
 clippy, and the dashboard's `check` on push for the files the push changes.
 `TestDb` copies a migrated
