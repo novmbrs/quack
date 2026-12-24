@@ -101,6 +101,11 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo deny check
 ```
 
+- CI runs the tests with `cargo nextest run --profile ci --workspace
+  --locked` (cargo-nextest 0.9.152), which is much faster than `cargo test`
+  and works locally too. Each test is its own process there: a lock in a
+  `static` doesn't keep two tests apart, a test group in
+  `.config/nextest.toml` does.
 - The importer's end-to-end tests also need a scratch MySQL 8.4:
   `QUACK_IMPORT_TEST_MYSQL_URL=mysql://root:root@127.0.0.1:3306` and
   `QUACK_IMPORT_TEST_PG_URL=$QUACK_TEST_DATABASE_URL`. Without them they

@@ -1,0 +1,25 @@
+# CI runs the tests with `cargo nextest run --profile ci`: every test is a
+# process of its own, so tests of different crates run side by side.
+# `cargo test` works too.
+
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+# The longest tests start first, so none is left running alone at the end.
+[[profile.default.overrides]]
+filter = "binary_id(quack-engine::model)"
+priority = 100
+
+# These open dozens of connections each. `cargo test` keeps them apart with
+# the `HEAVY` lock, which doesn't reach across processes.
+[test-groups]
+heavy-db = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = '''
+binary_id(quack-db::jobs) & test(=concurrent_workers_never_claim_a_job_twice)
+| binary_id(quack-db::cases) & test(=case_numbers_are_gapless_and_unique_under_50_concurrent_creators)
+'''
+test-group = "heavy-db"
+threads-required = 4

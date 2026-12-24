@@ -451,18 +451,34 @@ async fn run(ops: Vec<Op>) -> Result<()> {
     check(&h, &model).await
 }
 
-proptest! {
-    // About 0.6–0.8 seconds per case against a real database: 150 keeps the
-    // whole engine suite near two minutes.
-    #![proptest_config(ProptestConfig { cases: 150, ..ProptestConfig::default() })]
-    #[test]
-    fn invariants_hold_under_any_interleaving(ops in prop::collection::vec(op(), 1..30)) {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .unwrap();
-        let result = rt.block_on(run(ops));
-        prop_assert!(result.is_ok(), "{result:?}");
-    }
+/// The property, as one test per name so they run side by side: a case takes
+/// 0.6–1 second against a real database, and proptest runs a test's cases
+/// one after another. Each test draws its own random cases, 150 in all.
+macro_rules! invariants_hold_under_any_interleaving {
+    ($($part:ident),+ $(,)?) => {
+        proptest! {
+            #![proptest_config(ProptestConfig { cases: 25, ..ProptestConfig::default() })]
+            $(
+                #[test]
+                fn $part(ops in prop::collection::vec(op(), 1..30)) {
+                    let rt = tokio::runtime::Builder::new_multi_thread()
+                        .worker_threads(2)
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    let result = rt.block_on(run(ops));
+                    prop_assert!(result.is_ok(), "{result:?}");
+                }
+            )+
+        }
+    };
 }
+
+invariants_hold_under_any_interleaving!(
+    invariants_hold_1,
+    invariants_hold_2,
+    invariants_hold_3,
+    invariants_hold_4,
+    invariants_hold_5,
+    invariants_hold_6,
+);
