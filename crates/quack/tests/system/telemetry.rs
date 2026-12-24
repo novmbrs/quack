@@ -263,6 +263,8 @@ async fn detours() -> Result<()> {
         }
     }
     assert!(limited, "sign-in starts are rate limited");
+    // The pool gauges report only while a pool is open.
+    capture::capture().flush();
     Ok(())
 }
 

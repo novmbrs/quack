@@ -6,6 +6,7 @@
 //! metrics, or logs. All calls into `quack-telemetry` live in this module.
 
 use std::future::Future;
+use std::sync::Weak;
 use std::time::{Duration, Instant};
 
 use quack_telemetry::labels::{
@@ -84,9 +85,13 @@ pub(crate) fn connection_acquired(wait: Duration, error: Option<&sqlx::Error>) {
     }
 }
 
-/// Installs the pool snapshot supplier for the connection gauges.
-pub(crate) fn observe_pool(pool: sqlx::PgPool) {
+/// Installs the pool snapshot supplier for the connection gauges. It reports
+/// nothing once the pool is gone, and never keeps it open.
+pub(crate) fn observe_pool(pool: Weak<sqlx::PgPool>) {
     metrics().db.observe_pools(move || {
+        let Some(pool) = pool.upgrade() else {
+            return Vec::new();
+        };
         let max = pool.options().get_max_connections();
         let size = pool.size();
         let idle = u32::try_from(pool.num_idle()).unwrap_or(u32::MAX).min(size);

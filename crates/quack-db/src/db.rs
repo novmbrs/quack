@@ -4,6 +4,7 @@ use std::future::Future;
 use std::ops::{Deref, DerefMut};
 use std::pin::Pin;
 use std::str::FromStr as _;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quack_telemetry::labels::TransactionOutcome;
@@ -28,10 +29,11 @@ pub const CONTENTION_RETRIES: u32 = 3;
 /// The pool: every query and transaction goes through it.
 ///
 /// Cheap to clone. The job listener and the singleton fence use their own
-/// connections outside it.
+/// connections outside it. The connections close when the last clone is
+/// dropped: the pool's gauges hold only a weak handle.
 #[derive(Clone, Debug)]
 pub struct Db {
-    pool: PgPool,
+    pool: Arc<PgPool>,
     options: PgConnectOptions,
 }
 
@@ -70,7 +72,8 @@ impl Db {
             .test_before_acquire(false)
             .connect_with(session)
             .await?;
-        obs::observe_pool(pool.clone());
+        let pool = Arc::new(pool);
+        obs::observe_pool(Arc::downgrade(&pool));
         Ok(Self { pool, options })
     }
 
